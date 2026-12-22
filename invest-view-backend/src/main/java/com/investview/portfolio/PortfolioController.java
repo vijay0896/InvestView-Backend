@@ -1,7 +1,12 @@
 package com.investview.portfolio;
 
+import com.investview.common.config.OpenApiConfig;
 import com.investview.common.exception.BusinessException;
 import com.investview.common.response.ApiResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -24,6 +29,8 @@ import java.util.UUID;
  */
 @RestController
 @RequestMapping("/api/v1/portfolio")
+@Tag(name = "Portfolio", description = "Protected portfolio holdings CRUD and aggregated OHLC chart endpoints")
+@SecurityRequirement(name = OpenApiConfig.BEARER_AUTH_SCHEME)
 public class PortfolioController {
 
     private final PortfolioService portfolioService;
@@ -33,6 +40,7 @@ public class PortfolioController {
     }
 
     @GetMapping("/holdings")
+    @Operation(summary = "List all stock holdings for the authenticated user")
     public ResponseEntity<ApiResponse<List<HoldingResponse>>> getHoldings(Authentication authentication) {
         UUID userId = extractUserId(authentication);
         List<HoldingResponse> holdings = portfolioService.getHoldings(userId);
@@ -40,6 +48,7 @@ public class PortfolioController {
     }
 
     @PostMapping("/holdings")
+    @Operation(summary = "Add a new stock holding to the user's portfolio")
     public ResponseEntity<ApiResponse<HoldingResponse>> addHolding(
             Authentication authentication,
             @Valid @RequestBody AddHoldingRequest request) {
@@ -50,9 +59,10 @@ public class PortfolioController {
     }
 
     @PutMapping("/holdings/{id}")
+    @Operation(summary = "Update quantity, average buy price, or buy date of an existing holding")
     public ResponseEntity<ApiResponse<HoldingResponse>> updateHolding(
             Authentication authentication,
-            @PathVariable UUID id,
+            @Parameter(description = "Holding UUID") @PathVariable UUID id,
             @Valid @RequestBody UpdateHoldingRequest request) {
         UUID userId = extractUserId(authentication);
         HoldingResponse updated = portfolioService.updateHolding(userId, id, request);
@@ -60,18 +70,22 @@ public class PortfolioController {
     }
 
     @DeleteMapping("/holdings/{id}")
+    @Operation(summary = "Delete a holding from the user's portfolio")
     public ResponseEntity<ApiResponse<Void>> deleteHolding(
             Authentication authentication,
-            @PathVariable UUID id) {
+            @Parameter(description = "Holding UUID") @PathVariable UUID id) {
         UUID userId = extractUserId(authentication);
         portfolioService.deleteHolding(userId, id);
         return ResponseEntity.ok(ApiResponse.success("Holding deleted successfully", null));
     }
 
     @GetMapping("/chart")
+    @Operation(summary = "Get aggregated portfolio OHLC candlestick chart data (TradingView format)")
     public ResponseEntity<ApiResponse<PortfolioChartResponse>> getPortfolioChart(
             Authentication authentication,
+            @Parameter(description = "Candle timeframe", example = "15m")
             @RequestParam(defaultValue = "15m") String timeframe,
+            @Parameter(description = "Display mode: VALUE (INR) or PERCENT (%)", example = "PERCENT")
             @RequestParam(defaultValue = "VALUE") String mode) {
         UUID userId = extractUserId(authentication);
         ChartMode chartMode = parseMode(mode);

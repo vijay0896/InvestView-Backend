@@ -39,7 +39,10 @@ public class SecurityConfig {
                                 "/api/v1/health",
                                 "/api/v1/stocks/**",
                                 "/api/v1/auth/**",
-                                "/actuator/health"
+                                "/actuator/health",
+                                "/v3/api-docs/**",
+                                "/swagger-ui/**",
+                                "/swagger-ui.html"
                         ).permitAll()
                         // Baaki sabhi endpoints ke liye valid JWT token mandatory hai
                         .anyRequest().authenticated()
