@@ -6,7 +6,7 @@ import java.time.LocalDate;
 import java.util.UUID;
 
 /**
- * Response DTO representing a single portfolio holding with derived invested amount.
+ * Response DTO representing a single portfolio holding with derived invested value and P&L.
  */
 public record HoldingResponse(
         UUID id,
@@ -16,6 +16,10 @@ public record HoldingResponse(
         BigDecimal quantity,
         BigDecimal avgBuyPrice,
         BigDecimal investedAmount,
+        BigDecimal currentPrice,
+        BigDecimal currentValue,
+        BigDecimal profit,
+        BigDecimal returnPercentage,
         LocalDate buyDate,
         Instant createdAt,
         Instant updatedAt

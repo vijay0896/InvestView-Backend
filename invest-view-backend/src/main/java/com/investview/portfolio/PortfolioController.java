@@ -21,7 +21,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
 import java.util.UUID;
 
 /**
@@ -40,11 +39,11 @@ public class PortfolioController {
     }
 
     @GetMapping("/holdings")
-    @Operation(summary = "List all stock holdings for the authenticated user")
-    public ResponseEntity<ApiResponse<List<HoldingResponse>>> getHoldings(Authentication authentication) {
+    @Operation(summary = "List all stock holdings with portfolio summary (total holdings, invested, current value, profit, return %)")
+    public ResponseEntity<ApiResponse<PortfolioHoldingsResponse>> getHoldings(Authentication authentication) {
         UUID userId = extractUserId(authentication);
-        List<HoldingResponse> holdings = portfolioService.getHoldings(userId);
-        return ResponseEntity.ok(ApiResponse.success("Holdings fetched successfully", holdings));
+        PortfolioHoldingsResponse response = portfolioService.getHoldings(userId);
+        return ResponseEntity.ok(ApiResponse.success("Holdings fetched successfully", response));
     }
 
     @PostMapping("/holdings")

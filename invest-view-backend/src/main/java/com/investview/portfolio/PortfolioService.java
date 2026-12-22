@@ -1,6 +1,5 @@
 package com.investview.portfolio;
 
-import java.util.List;
 import java.util.UUID;
 
 /**
@@ -8,7 +7,7 @@ import java.util.UUID;
  */
 public interface PortfolioService {
 
-    List<HoldingResponse> getHoldings(UUID userId);
+    PortfolioHoldingsResponse getHoldings(UUID userId);
 
     HoldingResponse addHolding(UUID userId, AddHoldingRequest request);
 

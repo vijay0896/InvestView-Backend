@@ -51,6 +51,43 @@ class PortfolioServiceImplTest {
     }
 
     @Test
+    void getHoldings_computesPortfolioTotalsAndPerHoldingPnl() {
+        UUID userId = UUID.randomUUID();
+        PortfolioHolding reliance = new PortfolioHolding(
+                userId, "RELIANCE.NS", new BigDecimal("10"), new BigDecimal("2000"), null
+        );
+        PortfolioHolding tcs = new PortfolioHolding(
+                userId, "TCS.NS", new BigDecimal("5"), new BigDecimal("4000"), null
+        );
+        // Invested: RELIANCE = 20,000, TCS = 20,000 => Total Invested = 40,000
+        // Latest candle only for RELIANCE at 2,200 => Current Value = 22,000 (+2,000)
+        // TCS has no candle yet => falls back to avgBuyPrice 4,000 => Current Value = 20,000 (0)
+        // Total Current = 42,000, Total Profit = 2,000, Return % = 5.0000%
+        StockCandle latestRel = new StockCandle("RELIANCE.NS", "15m", 1700000900L,
+                new BigDecimal("2150"), new BigDecimal("2220"), new BigDecimal("2140"), new BigDecimal("2200"));
+
+        when(holdingRepository.findByUserIdOrderByCreatedAtDesc(userId)).thenReturn(List.of(reliance, tcs));
+        when(stockMasterRepository.findAllById(List.of("RELIANCE.NS", "TCS.NS"))).thenReturn(List.of(
+                new StockMaster("RELIANCE.NS", "Reliance Industries Ltd", "NSE"),
+                new StockMaster("TCS.NS", "Tata Consultancy Services", "NSE")
+        ));
+        when(candleRepository.findLatestCandlesBySymbolIn(List.of("RELIANCE.NS", "TCS.NS")))
+                .thenReturn(List.of(latestRel));
+
+        PortfolioHoldingsResponse response = portfolioService.getHoldings(userId);
+
+        assertThat(response.totalHoldings()).isEqualTo(2);
+        assertThat(response.totalInvestedAmount()).isEqualByComparingTo("40000.0000");
+        assertThat(response.totalCurrentValue()).isEqualByComparingTo("42000.0000");
+        assertThat(response.totalProfit()).isEqualByComparingTo("2000.0000");
+        assertThat(response.returnPercentage()).isEqualByComparingTo("5.0000");
+        assertThat(response.holdings()).hasSize(2);
+        assertThat(response.holdings().get(0).profit()).isEqualByComparingTo("2000.0000");
+        assertThat(response.holdings().get(0).returnPercentage()).isEqualByComparingTo("10.0000");
+        assertThat(response.holdings().get(1).profit()).isEqualByComparingTo("0.0000");
+    }
+
+    @Test
     void addHolding_succeedsAndComputesInvestedAmount() {
         UUID userId = UUID.randomUUID();
         StockMaster stock = new StockMaster("RELIANCE.NS", "Reliance Industries Ltd", "NSE");
@@ -64,12 +101,15 @@ class PortfolioServiceImplTest {
         when(stockMasterRepository.findById("RELIANCE.NS")).thenReturn(Optional.of(stock));
         when(holdingRepository.existsByUserIdAndSymbol(userId, "RELIANCE.NS")).thenReturn(false);
         when(holdingRepository.save(any(PortfolioHolding.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(candleRepository.findLatestCandlesBySymbolIn(List.of("RELIANCE.NS"))).thenReturn(List.of());
 
         HoldingResponse response = portfolioService.addHolding(userId, request);
 
         assertThat(response.symbol()).isEqualTo("RELIANCE.NS");
         assertThat(response.companyName()).isEqualTo("Reliance Industries Ltd");
         assertThat(response.investedAmount()).isEqualByComparingTo("25000.0000");
+        assertThat(response.currentValue()).isEqualByComparingTo("25000.0000");
+        assertThat(response.profit()).isEqualByComparingTo("0.0000");
     }
 
     @Test

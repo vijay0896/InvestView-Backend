@@ -52,19 +52,57 @@ public class PortfolioServiceImpl implements PortfolioService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<HoldingResponse> getHoldings(UUID userId) {
+    public PortfolioHoldingsResponse getHoldings(UUID userId) {
         List<PortfolioHolding> holdings = holdingRepository.findByUserIdOrderByCreatedAtDesc(userId);
         if (holdings.isEmpty()) {
-            return Collections.emptyList();
+            BigDecimal zero = BigDecimal.ZERO.setScale(PRICE_SCALE, RoundingMode.HALF_UP);
+            return new PortfolioHoldingsResponse(0, zero, zero, zero, zero, Collections.emptyList());
         }
 
         List<String> symbols = holdings.stream().map(PortfolioHolding::getSymbol).distinct().toList();
         Map<String, StockMaster> stockMap = stockMasterRepository.findAllById(symbols).stream()
                 .collect(Collectors.toMap(StockMaster::getSymbol, Function.identity()));
 
-        return holdings.stream()
-                .map(holding -> toResponse(holding, stockMap.get(holding.getSymbol())))
+        Map<String, BigDecimal> latestPriceBySymbol = candleRepository.findLatestCandlesBySymbolIn(symbols).stream()
+                .collect(Collectors.toMap(
+                        StockCandle::getSymbol,
+                        StockCandle::getClosePrice,
+                        (existing, replacement) -> existing
+                ));
+
+        List<HoldingResponse> holdingResponses = holdings.stream()
+                .map(holding -> toResponse(
+                        holding,
+                        stockMap.get(holding.getSymbol()),
+                        latestPriceBySymbol.get(holding.getSymbol())
+                ))
                 .toList();
+
+        BigDecimal totalInvested = holdingResponses.stream()
+                .map(HoldingResponse::investedAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(PRICE_SCALE, RoundingMode.HALF_UP);
+
+        BigDecimal totalCurrentValue = holdingResponses.stream()
+                .map(HoldingResponse::currentValue)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(PRICE_SCALE, RoundingMode.HALF_UP);
+
+        BigDecimal totalProfit = totalCurrentValue.subtract(totalInvested)
+                .setScale(PRICE_SCALE, RoundingMode.HALF_UP);
+
+        BigDecimal returnPercentage = totalInvested.compareTo(BigDecimal.ZERO) > 0
+                ? toReturnPercent(totalCurrentValue, totalInvested)
+                : BigDecimal.ZERO.setScale(PRICE_SCALE, RoundingMode.HALF_UP);
+
+        return new PortfolioHoldingsResponse(
+                holdingResponses.size(),
+                totalInvested,
+                totalCurrentValue,
+                totalProfit,
+                returnPercentage,
+                holdingResponses
+        );
     }
 
     @Override
@@ -94,7 +132,7 @@ public class PortfolioServiceImpl implements PortfolioService {
         );
         PortfolioHolding saved = holdingRepository.save(holding);
         evictUserCharts(userId);
-        return toResponse(saved, stock);
+        return toResponse(saved, stock, findLatestClosePrice(symbol));
     }
 
     @Override
@@ -110,7 +148,7 @@ public class PortfolioServiceImpl implements PortfolioService {
         PortfolioHolding updated = holdingRepository.save(holding);
         StockMaster stock = stockMasterRepository.findById(updated.getSymbol()).orElse(null);
         evictUserCharts(userId);
-        return toResponse(updated, stock);
+        return toResponse(updated, stock, findLatestClosePrice(updated.getSymbol()));
     }
 
     @Override
@@ -217,6 +255,13 @@ public class PortfolioServiceImpl implements PortfolioService {
         return new PortfolioChartResponse(timeframe, mode, totalInvested, holdings.size(), aggregatedCandles);
     }
 
+    private BigDecimal findLatestClosePrice(String symbol) {
+        return candleRepository.findLatestCandlesBySymbolIn(List.of(symbol)).stream()
+                .findFirst()
+                .map(StockCandle::getClosePrice)
+                .orElse(null);
+    }
+
     private BigDecimal toReturnPercent(BigDecimal value, BigDecimal totalInvested) {
         return value.subtract(totalInvested)
                 .divide(totalInvested, 6, RoundingMode.HALF_UP)
@@ -224,10 +269,24 @@ public class PortfolioServiceImpl implements PortfolioService {
                 .setScale(PRICE_SCALE, RoundingMode.HALF_UP);
     }
 
-    private HoldingResponse toResponse(PortfolioHolding holding, StockMaster stock) {
+    private HoldingResponse toResponse(PortfolioHolding holding, StockMaster stock, BigDecimal latestPrice) {
         BigDecimal invested = holding.getQuantity()
                 .multiply(holding.getAvgBuyPrice())
                 .setScale(PRICE_SCALE, RoundingMode.HALF_UP);
+
+        BigDecimal effectivePrice = (latestPrice != null ? latestPrice : holding.getAvgBuyPrice())
+                .setScale(PRICE_SCALE, RoundingMode.HALF_UP);
+
+        BigDecimal currentValue = holding.getQuantity()
+                .multiply(effectivePrice)
+                .setScale(PRICE_SCALE, RoundingMode.HALF_UP);
+
+        BigDecimal profit = currentValue.subtract(invested)
+                .setScale(PRICE_SCALE, RoundingMode.HALF_UP);
+
+        BigDecimal returnPercentage = invested.compareTo(BigDecimal.ZERO) > 0
+                ? toReturnPercent(currentValue, invested)
+                : BigDecimal.ZERO.setScale(PRICE_SCALE, RoundingMode.HALF_UP);
 
         return new HoldingResponse(
                 holding.getId(),
@@ -237,6 +296,10 @@ public class PortfolioServiceImpl implements PortfolioService {
                 holding.getQuantity(),
                 holding.getAvgBuyPrice(),
                 invested,
+                effectivePrice,
+                currentValue,
+                profit,
+                returnPercentage,
                 holding.getBuyDate(),
                 holding.getCreatedAt(),
                 holding.getUpdatedAt()
